@@ -82,6 +82,18 @@ class InstallerTests(unittest.TestCase):
         for table in ['account', 'characters', 'account_access', 'item_instance']:
             self.assertNotIn(f'INSERT INTO `{table}`', seed)
 
+    def test_worldserver_revision_parser(self):
+        revision = exporter.parse_worldserver_revision(
+            'AzerothCore rev. e7901aea9b02+ 2026-10-08 23:09:02 -0500 (main branch)')
+        self.assertEqual(revision, 'e7901aea9b02')
+        with self.assertRaises(RuntimeError):
+            exporter.parse_worldserver_revision('not a version string')
+
+    def test_database_revision_must_match_image_revision(self):
+        self.assertTrue(exporter.revisions_match('e7901aea9b02+', 'e7901aea9b02'))
+        self.assertTrue(exporter.revisions_match(' e7901aea9b02 ', 'e7901aea9b02'))
+        self.assertFalse(exporter.revisions_match('0ebbf6f89986+', 'e7901aea9b02'))
+
     def test_runtime_uses_local_images_and_publishable_game_ports(self):
         images = {name: 'local/' + name for name in ['ac-database', 'ac-authserver', 'ac-worldserver']}
         exporter.compose_file(self.folder, images, {'AC_LOGIN_DATABASE_INFO': 'private-password'})

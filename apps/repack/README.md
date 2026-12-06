@@ -42,6 +42,9 @@ database size. No images are built, downloaded or published by this script.
 The exporter:
 
 - Pins runtime images to unique tags derived from their image IDs.
+- Refuses to package when the source world database revision does not match the
+  packaged worldserver image revision. Apply the database updates for that image
+  or use matching images before exporting.
 - Creates temporary MySQL on an internal Docker network without published ports.
   Reads the working world database as the release content. This preserves the
   installed module content even where historical module SQL is incompatible with

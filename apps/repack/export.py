@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import shutil
 import subprocess
@@ -52,6 +53,31 @@ def validate_client_patch(path):
 def sql(container, query):
     return output('docker', 'exec', container, 'sh', '-c',
                   'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql --protocol=TCP -h127.0.0.1 -uroot -Nse "$1"', 'sh', query)
+
+
+def parse_worldserver_revision(line):
+    match = re.search(r'AzerothCore rev\. ([0-9a-f]{12})', line)
+    if not match:
+        raise RuntimeError('Cannot determine the worldserver image revision')
+    return match.group(1)
+
+
+def revisions_match(database_revision, image_revision):
+    return database_revision.removesuffix('+').strip().startswith(image_revision)
+
+
+def worldserver_revision(container):
+    line = output('docker', 'exec', container, 'sh', '-c',
+                  'grep -aoE "AzerothCore rev\\. [0-9a-f]{12}" '
+                  '/azerothcore/env/dist/bin/worldserver | head -n 1')
+    return parse_worldserver_revision(line)
+
+
+def database_revision(container):
+    revision = sql(container, 'SELECT core_revision FROM acore_world.version LIMIT 1')
+    if not re.fullmatch(r'[0-9a-f]{12,40}\+?', revision):
+        raise RuntimeError('Cannot determine the world database revision')
+    return revision
 
 
 def write_seed_defaults(dest):
@@ -250,6 +276,14 @@ def main():
         images[name] = 'acore-offline/' + name + ':' + info['Id'].split(':')[1][:16]
     if source['Image'] != identity['ac-worldserver']:
         raise RuntimeError('Running worldserver differs from selected image; align images before packaging')
+    image_revision = worldserver_revision(args.world_container)
+    db_revision = database_revision(args.database_container)
+    if not revisions_match(db_revision, image_revision):
+        raise RuntimeError(
+            f'Source world database revision {db_revision} does not match '
+            f'worldserver image revision {image_revision}. Apply the database updates '
+            'for the packaged worldserver image or use matching images before packaging')
+    print(f'World database revision {db_revision} matches worldserver image {image_revision}.', flush=True)
     dest.mkdir(parents=True)
     version = time.strftime('%Y%m%d-%H%M%S') + '-' + output('git', 'rev-parse', '--short', 'HEAD')
     (dest / 'VERSION').write_text(version + '\n')
